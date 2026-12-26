@@ -21,7 +21,9 @@ def settings():
                   database=database, charset='utf8mb4', connect_timeout=5,
                   read_timeout=30, write_timeout=30, autocommit=False,
                   cursorclass=pymysql.cursors.DictCursor)
-    if values.get('DB_SSL_CA_PEM'):
+    if values.get('DB_SSL_CA') == 'system':
+        config['ssl'] = ssl.create_default_context()
+    elif values.get('DB_SSL_CA_PEM'):
         config['ssl'] = ssl.create_default_context(cadata=values['DB_SSL_CA_PEM'])
     elif values.get('DB_SSL_CA'):
         config['ssl'] = ssl.create_default_context(cafile=values['DB_SSL_CA'])
