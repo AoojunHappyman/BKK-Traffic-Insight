@@ -8,7 +8,7 @@
 
 ## สถานะปัจจุบัน
 
-ระบบทำงานบน Flask/Gunicorn และอ่านข้อมูลจริงจาก MySQL ผ่าน TLS โดย Deploy เป็น Docker container บน Render ใช้ Aiven MySQL เก็บข้อมูลถาวร และ Render Key Value (Redis-compatible) เก็บตัวนับ rate limit
+เว็บบน Render รัน Flask/Gunicorn ใน Docker และใช้ PyMySQL อ่านข้อมูลจาก **TiDB Cloud** ผ่าน TLS โดยตรวจสอบใบรับรองและชื่อโฮสต์ ส่วน Render Key Value (Valkey) เก็บตัวนับสำหรับจำกัดจำนวนคำขอ
 
 ชุดข้อมูลปัจจุบันผ่าน cleaning และ validation แล้ว โดยไม่รวมรายงานปี 2022 ตามขอบเขตของโปรเจกต์:
 
@@ -31,16 +31,16 @@
 - **Vehicle types** — วิเคราะห์รถ 6 หมวดตามสถานที่และช่วงเวลา ทั้งจำนวน สัดส่วน และอัตราต่อชั่วโมงสำรวจ
 - **Filtering & Export** — กรองวันที่/สถานที่/ช่วงสำรวจ และดาวน์โหลดผลเป็น CSV UTF-8 BOM หรือ Excel พร้อม metadata
 - **Responsive UI** — รองรับ desktop, tablet และ mobile รวมการแก้ date input สำหรับ iOS
-- **Production controls** — verified MySQL TLS, health checks, Redis-backed rate limiting, gzip, ETag และ security headers
+- **Production controls** — verified TLS, health checks, Redis-backed rate limiting, gzip, ETag และ security headers
 
 ## เทคโนโลยี
 
 - Python, Flask, Gunicorn, PyMySQL
-- MySQL 8.4, Redis/Valkey
+- TiDB Cloud (production), MySQL 8.4 (local/Docker Compose), Redis/Valkey
 - Pandas, OpenPyXL
 - HTML, CSS, JavaScript, Chart.js
 - Leaflet, Leaflet.heat, Leaflet.markercluster, OpenStreetMap
-- Docker, Docker Compose, Render, Aiven
+- Docker, Docker Compose, Render
 - Python `unittest` และ Node.js regression tests
 
 ## โครงสร้างโปรเจกต์
@@ -51,7 +51,7 @@ pipeline/
   profile.py            สำรวจโครงสร้าง CSV/XLSX โดยไม่แก้ต้นฉบับ
   clean.py              แปลง ตรวจยอด และแยกข้อมูลที่ต้องตรวจ
   audit_quarantine.py   สร้างหลักฐานตรวจกลุ่มที่ถูกกักไว้
-  import_mysql.py       ตรวจและนำเข้า MySQL แบบ transaction/idempotent
+  import_mysql.py       ตรวจและนำเข้า TiDB หรือ MySQL แบบ transaction/idempotent
 data/raw/               ข้อมูลต้นฉบับทางเลือก (ไม่เข้า Git)
 data/processed/         cleaning outputs ที่ผ่านการตรวจ (ไม่เข้า Git)
 reports/                รายงานคุณภาพข้อมูลและหลักฐานการตัดสินใจ
@@ -105,7 +105,7 @@ XLSX ต้นฉบับ
   → clean ทุก sheet และคำนวณยอดจากรถ 6 ประเภท
   → accepted records + issues + quarantined evidence
   → ตรวจ identity, relationships, totals และปีที่อนุญาต
-  → transactional MySQL import
+  → นำเข้า TiDB Cloud หรือ MySQL ภายใน transaction
   → Flask API และ Dashboard
 ```
 
@@ -157,14 +157,30 @@ Production start command:
 gunicorn --config gunicorn.conf.py wsgi:app
 ```
 
-มีสองแนวทาง:
+### Render + TiDB Cloud (เว็บที่เปิดใช้งานอยู่)
 
-1. **Free portfolio deployment:** Render Web + Render Key Value + Aiven MySQL — ดู [deploy/FREE_HOSTING.md](deploy/FREE_HOSTING.md)
-2. **Linux server with Docker:** Web + MySQL 8.4 + Redis — ดู [deploy/README.md](deploy/README.md)
+ตั้งค่าใน Render → Environment โดยใช้ข้อมูลจากหน้า Connect ของคลัสเตอร์ TiDB Cloud
 
-ข้อมูลใน `data/processed` ไม่เข้า Git จึงต้องส่งชุดที่ผ่านการตรวจไปยังฐานข้อมูลแยกต่างหาก บัญชีเว็บควรมีเฉพาะสิทธิ์ `SELECT`; การสร้าง schema และ import ใช้บัญชีแยกที่มีสิทธิ์เขียน
+| ตัวแปร | ค่าที่ใช้ |
+|---|---|
+| `DB_HOST` | ชื่อโฮสต์เท่านั้น ไม่รวมโปรโตคอลหรือพอร์ต |
+| `DB_PORT` | พอร์ตของคลัสเตอร์ (โปรเจกต์นี้ใช้ `4000`) |
+| `DB_NAME` | `bangkok_traffic` |
+| `DB_USER` | ชื่อบัญชีเต็มพร้อมคำนำหน้าคลัสเตอร์ เช่น `<prefix>.traffic_reader` |
+| `DB_PASSWORD` | รหัสผ่านของบัญชีอ่านอย่างเดียวที่มีสิทธิ์ `SELECT` |
+| `DB_SSL_CA` | `system` เพื่อใช้ใบรับรอง CA ของระบบ |
+
+Blueprint ใน [render.yaml](render.yaml) และคู่มือ Free Hosting เดิมยังอ้างถึง `DB_SSL_CA_PEM` สำหรับ Aiven เมื่อตั้งค่า TiDB ให้ใช้ `DB_SSL_CA=system` ใน Render แทน และคง `RATE_LIMIT_STORAGE_URI` ที่เชื่อมกับ Render Key Value ไว้
+
+การย้ายครั้งนี้ใช้ชุดข้อมูลที่ผ่านการตรวจใน `data/processed/run_without_2022` ซึ่งเก็บแยกจาก Git หากสร้างฐาน TiDB ใหม่ ให้ใช้บัญชีนำเข้าที่มีสิทธิ์เขียนและสร้างตารางจาก [sql/schema.sql](sql/schema.sql) โดยเปลี่ยน collation ในคำสั่งสร้างฐานเป็น `utf8mb4_bin` ตามที่ใช้ในคลัสเตอร์นี้ จากนั้นตั้งค่าการเชื่อมต่อของกระบวนการนำเข้าให้ชี้ไปยัง TiDB แล้วรัน `python -m pipeline.import_mysql data/processed/run_without_2022` โดยไม่ใส่ `--init-schema`
+
+หลัง Deploy ตรวจ [สถานะฐานข้อมูล](https://bangkok-traffic-insight.onrender.com/api/health) ว่า `database` เป็น `connected` และเทียบ [ยอดรวม](https://bangkok-traffic-insight.onrender.com/api/traffic/summary) กับชุดที่นำเข้า สำหรับชุดปัจจุบันต้องได้ 4,707 รายการ รวม 30,651,553 คัน ส่วน `/health/live` ตรวจเฉพาะว่าเว็บตอบคำขอได้
 
 Free deployment อาจพักบริการหลังไม่มีการใช้งาน ทำให้การเปิดครั้งแรกช้าประมาณหนึ่งนาที และไม่มี SLA เหมาะสำหรับ portfolio/demo มากกว่าระบบที่ต้องพร้อมใช้งานตลอดเวลา
+
+### Linux + Docker Compose
+
+สำหรับการรัน Web + MySQL 8.4 + Redis บนเซิร์ฟเวอร์ของตนเอง ดู [คู่มือ Docker Compose](deploy/README.md)
 
 ## ข้อจำกัดของข้อมูล
 
