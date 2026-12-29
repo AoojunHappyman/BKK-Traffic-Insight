@@ -44,6 +44,8 @@ window.OverviewPreview = (() => {
         map = L.map(box, {zoomControl:false, dragging:false, scrollWheelZoom:false,
           doubleClickZoom:false, touchZoom:false, keyboard:false, boxZoom:false, preferCanvas:true});
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          // Identify the site to OSM without sharing filter parameters.
+          referrerPolicy: 'strict-origin',
           attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         }).addTo(map);
         markers = L.layerGroup().addTo(map);
