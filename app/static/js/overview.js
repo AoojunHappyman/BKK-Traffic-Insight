@@ -13,7 +13,7 @@ let defaults = {};
 const form = $('filters');
 const dateLabel = (iso) => iso ? iso.split('-').reverse().join('/') : '—';
 if (window.Chart) {
-  Chart.defaults.font.family = 'Arial, "Noto Sans Thai", sans-serif';
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   Chart.defaults.font.size = 13;
 }
 if (document.fonts) document.fonts.ready.then(() => {for (const c of [chart, locationChart]) if (c) c.update('none');});
@@ -27,7 +27,7 @@ function syncTheme() {
   const light = document.documentElement.classList.contains('light');
   $('theme-toggle').setAttribute('aria-pressed', String(light));
   $('theme-toggle').setAttribute('aria-label', light ? 'เปลี่ยนเป็นโหมดมืด' : 'เปลี่ยนเป็นโหมดสว่าง');
-  document.querySelector('meta[name="theme-color"]').content = light ? '#f4f5ef' : '#111512';
+  document.querySelector('meta[name="theme-color"]').content = light ? '#f4f5ef' : '#101411';
   if (currentData) {renderTime(currentData); renderRanking(currentData); OverviewTrend.refresh();}
 }
 $('theme-toggle').addEventListener('click', () => {
@@ -39,7 +39,7 @@ syncTheme();
 
 async function fetchJSON(url, signal) {
   const response = await fetch(url, {signal, headers: {Accept: 'application/json'}});
-  if (!response.ok) throw new Error(response.status === 400 ? 'โปรดตรวจสอบวันที่และตัวกรองที่เลือก' : 'เชื่อมต่อข้อมูลไม่ได้ กรุณาตรวจสอบ MySQL แล้วลองอีกครั้ง');
+  if (!response.ok) throw new Error(response.status === 400 ? 'โปรดตรวจสอบวันที่และตัวกรองที่เลือก' : 'เชื่อมต่อข้อมูลไม่ได้ กรุณาลองอีกครั้ง');
   return response.json();
 }
 
@@ -137,7 +137,7 @@ for (const [id, mode] of [['metric-total', 'total'], ['metric-average', 'average
 });
 
 function setExploreLinks(params) {
-  for (const [id, path] of [['explore-map', '/map'], ['explore-time', '/temporal']]) $(id).href = path + (params ? '?' + params : '');
+  for (const [id, path] of [['explore-vehicles', '/vehicles'], ['explore-map', '/map'], ['explore-time', '/temporal']]) $(id).href = path + (params ? '?' + params : '');
   $('explore-context').textContent = params ? 'เปิดดูต่อด้วยตัวกรองเดียวกัน' : 'สำรวจข้อมูลผ่าน Map และ Time analysis';
   $('rate-link').href = $('explore-time').href;
 }
@@ -151,16 +151,12 @@ function render(data) {
   $('vehicle-total').textContent = vehicles >= 1000000 ? `${(vehicles / 1000000).toFixed(2)}M` : number.format(vehicles);
   $('vehicle-exact').textContent = `${number.format(vehicles)} คัน · เฉพาะช่วงที่สำรวจ`;
   const geo = data.insight_coverage;
-  $('geo-coverage').textContent = geo.surveys ? `${(100 * geo.mapped / geo.surveys).toFixed(1)}%` : '—';
-  $('geo-coverage-detail').textContent = geo.surveys
-    ? `${number.format(geo.mapped)} / ${number.format(geo.surveys)} กลุ่มมีพิกัด · ขาด ${number.format(geo.surveys - geo.mapped)} กลุ่ม`
-    : 'ไม่มีข้อมูลในตัวกรองนี้';
   $('date-range').textContent = totals.first_survey ? `${dateLabel(totals.first_survey)} — ${dateLabel(totals.last_survey)}` : 'ไม่พบวันสำรวจ';
   $('selection-location').textContent = $('location').value || 'ทุกสถานที่';
   $('geo-progress').hidden = !geo.surveys;
   $('geo-progress').value = geo.surveys ? 100 * geo.mapped / geo.surveys : 0;
-  $('geo-progress').setAttribute('aria-valuetext', $('geo-coverage-detail').textContent);
-  $('quality-geo').textContent = $('geo-coverage').textContent;
+  $('geo-progress').setAttribute('aria-valuetext', geo.surveys ? `${geo.mapped} / ${geo.surveys}` : '—');
+  $('quality-geo').textContent = geo.surveys ? `${(100 * geo.mapped / geo.surveys).toFixed(1)}%` : '—';
   $('quality-geo-detail').textContent = `${number.format(geo.mapped)} / ${number.format(geo.surveys)} กลุ่มมีพิกัด`;
   $('quality-missing').textContent = `${number.format(geo.surveys - geo.mapped)} กลุ่ม`;
   $('quality-review').textContent = `${number.format(defaults.quarantined_surveys)} กลุ่ม`;
@@ -209,7 +205,7 @@ async function load() {
     // Include empty date values so an unbounded selection stays unbounded on arrival.
     const linkParams = new URLSearchParams({start_date: start, end_date: end, intersection_name: params.get('intersection_name') || ''});
     setExploreLinks(linkParams.toString());
-    $('results').hidden = false; render(data); $('results').classList.remove('stale');
+    $('results').hidden = false; render(data); OverviewPreview.update(data.vehicle_mix, params, controller.signal); $('results').classList.remove('stale');
     TrafficExport.ready(params, data.totals.observation_count);
   } catch (error) {
     if (error.name !== 'AbortError' && current === sequence) {$('status').textContent = error.message; $('status').className = 'error'; $('results').hidden = true;}

@@ -215,7 +215,8 @@ def overview_options():
 def overview_data():
     where, params, _, _ = filters()
     base = ' FROM traffic_observation o JOIN survey s ON s.survey_id=o.survey_id'
-    totals = query('''SELECT COUNT(*) AS observation_count, COUNT(DISTINCT o.survey_id) AS survey_count,
+    category_sql = ', '.join(f'COALESCE(SUM(o.{key}), 0) AS {key}' for key, _ in CATEGORIES)
+    totals = query(f'''SELECT {category_sql}, COUNT(*) AS observation_count, COUNT(DISTINCT o.survey_id) AS survey_count,
         COUNT(DISTINCT o.road_id) AS road_count, COALESCE(SUM(o.vehicle_total),0) AS vehicle_total,
         MIN(s.survey_date) AS first_survey, MAX(s.survey_date) AS last_survey''' + base + where, params)[0]
     # Category definitions are the existing dataset schema, not invented UI counts.
@@ -240,4 +241,5 @@ def overview_data():
         SUM(o.vehicle_total) AS vehicle_total, COUNT(DISTINCT s.survey_id) AS survey_count,
         COUNT(DISTINCT s.intersection_name) AS location_count, COUNT(*) AS observation_count
         """ + base + where + " GROUP BY DATE_FORMAT(s.survey_date,'%%Y-%%m') ORDER BY month", params)
-    return jsonify(totals=totals, periods=periods, locations=locations, insight_coverage=coverage, monthly=monthly)
+    mix = [dict(label=label, count=int(totals.pop(key, 0))) for key, label in CATEGORIES]
+    return jsonify(vehicle_mix=mix, totals=totals, periods=periods, locations=locations, insight_coverage=coverage, monthly=monthly)

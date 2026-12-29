@@ -4,18 +4,21 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Overview · Bangkok Traffic Insight</title>
   <meta name="description" content="สำรวจปริมาณจราจรกรุงเทพมหานครตามวัน สถานที่ และช่วงเวลาสำรวจ จากข้อมูลจริงที่ผ่านการตรวจสอบ">
-  <meta name="theme-color" content="#111512">
+  <meta name="theme-color" content="#101411">
   <script>try { if (localStorage.getItem('bkk-theme') === 'light') document.documentElement.classList.add('light'); } catch (_) {}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css', v='mobile-date-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css', v='design-2') }}">
   <script defer src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/overview-insights.css', v='mobile-date-1') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/overview-hierarchy.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/overview-hierarchy.css', v='design-2') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+  <script defer src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/overview-preview.js') }}"></script>
   <script defer src="{{ url_for('static', filename='js/trend-data.js', v='trend-1') }}"></script>
   <script defer src="{{ url_for('static', filename='js/overview-trend.js', v='trend-1') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/export.css') }}">
   <script defer src="{{ url_for('static', filename='js/export.js') }}"></script>
-  <script defer src="{{ url_for('static', filename='js/overview.js', v='export-1') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/overview.js', v='mix-1') }}"></script>
 </head>
 <body class="overview-dashboard">
 <a class="skip" href="#main">ข้ามไปเนื้อหา</a>
@@ -26,9 +29,10 @@
 </div></header>
 <main id="main">
   <div class="content wrap">
-    <div class="hero-top"><span class="eyebrow">BANGKOK / TRAFFIC ANALYTICS</span><span class="live-label"><i></i> ข้อมูลจากการสำรวจ</span></div>
-    <section class="page-heading"><div><h1>Bangkok traffic.<br><em>At a glance.</em></h1><p>สำรวจปริมาณรถตามสถานที่และช่วงเวลาที่มีการเก็บข้อมูล</p></div></section>
-    <section class="filter-section" aria-labelledby="filter-title"><span id="filter-title" class="eyebrow">FILTER DATA</span>
+    <section class="page-heading"><div><h1>Traffic <em>Overview</em></h1><p>ปริมาณรถจากการสำรวจในกรุงเทพมหานคร</p></div>
+      <details class="downloads"><summary>ดาวน์โหลดผล ↓</summary>
+    {% set export_view = 'overview' %}{% include '_export.html' %}</details></section>
+    <section class="filter-section" aria-label="ตัวกรอง">
     <form id="filters" class="filters" aria-label="กรองข้อมูล">
       <label>ตั้งแต่วันที่<input type="date" id="start-date" name="start_date"></label>
       <label>ถึงวันที่<input type="date" id="end-date" name="end_date"></label>
@@ -36,22 +40,58 @@
       <button class="primary" type="submit">แสดงข้อมูล <span aria-hidden="true">↗</span></button>
       <button class="reset" type="button" id="reset">ล้างตัวกรอง</button>
     </form></section>
-    {% set export_view = 'overview' %}{% include '_export.html' %}
+
     <div id="status" role="status" aria-live="polite">กำลังโหลดข้อมูลจากฐานข้อมูล…</div>
     <section id="results" aria-busy="true" hidden>
       <p class="selection-summary"><span id="date-range">—</span><span id="selection-location">—</span></p>
       <div class="kpis overview-kpis">
-        <article class="kpi featured"><div class="kpi-top"><span aria-hidden="true">🚗</span> TOTAL VEHICLES</div><strong id="vehicle-total">—</strong><span>vehicles</span><small id="vehicle-exact">รวมเฉพาะช่วงที่สำรวจ</small></article>
-        <article class="kpi"><div class="kpi-top"><span aria-hidden="true">📍</span> LOCATIONS</div><strong id="survey-count">—</strong><span>survey points</span><small>กลุ่มสถานที่ × วันสำรวจ<br>ไม่ใช่สถานที่ไม่ซ้ำ</small></article>
-        <article class="kpi"><div class="kpi-top"><span aria-hidden="true">🛣️</span> ROADS</div><strong id="road-count">—</strong><span>road segments</span><small>กลุ่มถนนแยกตามการสำรวจ<br>ไม่ใช่ถนนไม่ซ้ำทั้งเมือง</small></article>
-        <article class="kpi"><div class="kpi-top"><span aria-hidden="true">⏱</span> OBSERVATIONS</div><strong id="observation-count">—</strong><span>time records</span><small>ถนน × วันสำรวจ × ช่วงเวลา</small></article>
-        <article class="kpi"><div class="kpi-top"><span aria-hidden="true">◎</span> GEO COVERAGE</div><strong id="geo-coverage">—</strong><span>survey groups with coordinates</span><small id="geo-coverage-detail">สัดส่วนกลุ่มสำรวจที่มีพิกัด</small><progress id="geo-progress" max="100" value="0" aria-label="สัดส่วนกลุ่มสำรวจที่มีพิกัด" hidden></progress></article>
+        <article class="kpi featured">
+          <div class="kpi-top"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10l2-5h12l2 5M3 10h18v8H3zM6 13v2m12-2v2M5 18v2m14-2v2"/></svg>Total vehicles</div>
+          <strong id="vehicle-total">—</strong><small id="vehicle-exact"></small>
+        </article>
+        <article class="kpi">
+          <div class="kpi-top"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Survey groups</div>
+          <strong id="survey-count">—</strong><small>กลุ่มสถานที่และวันสำรวจ</small>
+        </article>
+        <article class="kpi">
+          <div class="kpi-top"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3 3 21M16 3l5 18M12 4v3m0 4v3m0 4v3"/></svg>Road groups</div>
+          <strong id="road-count">—</strong><small>กลุ่มถนนตามการสำรวจ</small>
+        </article>
+        <article class="kpi">
+          <div class="kpi-top"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"/></svg>Observations</div>
+          <strong id="observation-count">—</strong><small>รายการถนนตามช่วงเวลา</small>
+        </article>
       </div>
-      <p class="kpi-context">ค่าทั้งหมดอิงตัวกรองที่แสดง · GEO COVERAGE วัดความครบถ้วนของพิกัด ไม่ใช่ความครอบคลุมทั้งกรุงเทพฯ หรือคะแนนคุณภาพข้อมูลรวม</p>
-      <nav class="explore-grid" aria-label="สำรวจข้อมูลต่อ">
-        <a class="explore-card" id="explore-map" href="/map"><span class="eyebrow">01 / MAP <span aria-hidden="true">↗</span></span><h2>ดูสถานที่บนแผนที่</h2><span class="explore-cta">เปิด Map →</span></a>
-        <a class="explore-card" id="explore-time" href="/temporal"><span class="eyebrow">02 / TIME ANALYSIS <span aria-hidden="true">↗</span></span><h2>เปรียบเทียบช่วงเวลา</h2><span class="explore-cta">เปิด Time analysis →</span></a>
-      </nav>
+      <div class="visual-grid">
+      <section class="panel trend-section" aria-labelledby="trend-title">
+        <span class="eyebrow">TREND OVER TIME</span><h2 id="trend-title">แนวโน้มปริมาณรถรายเดือน</h2>
+        <div class="metric-toggle" role="group" aria-label="เลือกมุมมองแนวโน้ม"><button type="button" data-trend-mode="monthly" aria-pressed="true">Monthly</button><button type="button" data-trend-mode="year" aria-pressed="false">Year over Year</button></div>
+        <div class="trend-chart-wrap"><canvas id="trend-chart" role="img" aria-label="แนวโน้มยอดรถที่สำรวจรายเดือน พร้อมข้อมูล coverage ในตารางด้านล่าง" aria-describedby="trend-limit trend-coverage"></canvas><p id="trend-empty" hidden></p></div>
+        <p class="chart-note" id="trend-limit">ข้อมูลรายเดือนสะท้อนพื้นที่และจำนวนกลุ่มสำรวจที่แตกต่างกัน ไม่ใช่ปริมาณรถทั้งกรุงเทพฯ ควรดู Survey Coverage ประกอบ · รวมตามวันสำรวจ ไม่ใช่เดือนของไฟล์รายงาน · ตัวกรองที่ตัดกลางเดือนทำให้ยอดเป็นเพียงบางส่วนของเดือน · เดือนที่ไม่มีข้อมูลเว้นว่าง ไม่แทนด้วยศูนย์</p>
+        <details class="ranking-details"><summary>ดูสถิติและจำนวนกลุ่มสำรวจรายเดือน</summary>
+        <div class="trend-kpis">
+          <article><span>PEAK MONTH</span><strong id="trend-peak">N/A</strong><small id="trend-peak-value"></small></article>
+          <article><span>LOWEST MONTH</span><strong id="trend-lowest">N/A</strong><small id="trend-lowest-value"></small></article>
+          <article><span>LATEST MONTH</span><strong id="trend-latest">N/A</strong><small id="trend-latest-value"></small></article>
+          <article><span>YOY CHANGE</span><strong id="trend-yoy">N/A</strong><small id="trend-yoy-note"></small></article>
+        </div>
+        <div class="trend-insight"><span class="eyebrow">KEY INSIGHT</span><p id="trend-insight"></p><p id="trend-yoy-coverage"></p></div>
+        <h3 id="trend-coverage">SURVEY COVERAGE · ทุกเดือนในช่วงที่พบข้อมูล</h3><p class="chart-note">Locations = ชื่อสถานที่ไม่ซ้ำในเดือน ยังไม่ได้ยืนยันตัวตนข้ามรายงาน · ค่าทั้งหมดใช้ตัวกรองเดียวกับกราฟ</p>
+        <div class="table-scroll trend-coverage-scroll" tabindex="0" role="region" aria-label="Survey Coverage รายเดือน"><table><thead><tr><th scope="col">เดือน</th><th scope="col">ยอดรถ (คัน)</th><th scope="col">Survey Groups</th><th scope="col">Locations</th><th scope="col">Observations</th></tr></thead><tbody id="trend-coverage-rows"></tbody></table></div>
+        </details>
+      </section>
+      <section class="panel mix-panel">
+        <span class="eyebrow">VEHICLE MIX</span><h2>สัดส่วนประเภทรถ</h2>
+        <div id="mix-ring" aria-hidden="true"></div><ul id="mix-list"></ul>
+        <a id="explore-vehicles" href="/vehicles">ดูรายละเอียดประเภทรถ ↗</a>
+      </section>
+      <section class="panel locations-panel" id="locations"><div class="panel-heading"><div><span class="eyebrow">LOCATION COMPARISON</span><h2>สถานที่ที่มียอดรถรวมสูงสุด</h2></div><span class="table-tag">สูงสุด 5 สถานที่</span></div><p class="panel-intro">เรียงตามยอดรถรวมในตัวกรองที่เลือก · พิจารณาจำนวนกลุ่มสำรวจประกอบการเปรียบเทียบ</p><div class="location-chart-wrap"><canvas id="location-chart" role="img" aria-label="อันดับสถานที่ตามยอดรถรวม" aria-describedby="ranking-values"></canvas><p id="location-chart-empty" hidden>ไม่พบข้อมูลในตัวกรองนี้</p></div><ol id="ranking-values" class="sr-only"></ol><details class="ranking-details"><summary>ดูอันดับแบบละเอียด / View detailed ranking →</summary><div class="table-scroll"><table><thead><tr><th scope="col">อันดับ</th><th scope="col">สถานที่</th><th scope="col" class="numeric">ปริมาณรถ (คัน)</th><th scope="col" class="numeric">กลุ่มสำรวจ</th><th scope="col" class="numeric">รายการ</th><th scope="col">วันที่สำรวจแรก – ล่าสุด</th></tr></thead><tbody id="location-rows"><tr><td colspan="6">กำลังโหลด…</td></tr></tbody></table></div></details><p class="table-note">จัดกลุ่มตามชื่อในรายงานที่ปรับช่องว่างแล้ว ยังไม่ได้ยืนยันตัวตนสถานที่ข้ามรายงาน และไม่ใช่อันดับความแออัด</p></section>
+      <section class="panel preview-panel">
+        <span class="eyebrow">SURVEY MAP</span><h2>ตำแหน่งจุดสำรวจ</h2>
+        <div id="mini-map" aria-label="ตัวอย่างแผนที่จุดสำรวจ"></div>
+        <p id="preview-note"></p><a id="explore-map" href="/map">เปิดแผนที่เต็ม ↗</a>
+      </section>
+      </div>
       <p class="explore-context" id="explore-context">เลือกดูข้อมูลทั้งหมดผ่าน Map หรือ Time analysis</p>
       <section class="insights-section" aria-labelledby="insights-title"><span class="eyebrow">EVIDENCE FROM THIS SELECTION</span><h2 id="insights-title">ข้อค้นพบจากข้อมูลที่เลือก</h2><p class="panel-intro">คำนวณใหม่ตามตัวกรอง · แสดงหลักฐานและขอบเขตการตีความในแต่ละข้อ</p><div id="insight-cards" class="insight-grid"></div></section>
       <div class="analysis-grid">
@@ -62,25 +102,9 @@
           <div id="period-values" class="period-values" aria-label="ค่าปริมาณรถในกราฟ"></div>
           <p class="chart-note">ⓘ ช่วงเวลายาวไม่เท่ากัน ค่าเฉลี่ยต่อรายการปรับจำนวนรายการ แต่ยังไม่ปรับจำนวนชั่วโมง จึงไม่ใช่ความหนาแน่นหรือชั่วโมงเร่งด่วน <a id="rate-link" href="/temporal">ดูอัตราต่อชั่วโมง →</a></p>
         </section>
-        <aside class="panel context-panel"><span class="eyebrow">DATA NOTE</span><h2>ขอบเขตการสำรวจ</h2><div class="context-number" id="survey-hours">—</div><p>ช่วงเวลาที่พบในผลลัพธ์ ไม่ใช่การเก็บต่อเนื่อง</p><hr><div class="context-row"><span>ประเภทรถในรายงาน</span><strong id="note-types">—</strong></div><div class="context-row"><span>รายการสำรวจ</span><strong id="note-records">—</strong></div><p class="context-foot">ยอดรถมากไม่ได้ยืนยันความแออัด</p></aside>
+        <aside class="panel context-panel"><span class="eyebrow">DATA NOTE</span><h2>ขอบเขตการสำรวจ</h2><div class="context-number" id="survey-hours">—</div><p>ช่วงเวลาที่พบในผลลัพธ์ ไม่ใช่การเก็บต่อเนื่อง</p><hr><div class="context-row"><span>ประเภทรถในรายงาน</span><strong id="note-types">—</strong></div><div class="context-row"><span>รายการสำรวจ</span><strong id="note-records">—</strong></div><p class="context-foot">ยอดรถมากไม่ได้ยืนยันความแออัด</p><a id="explore-time" href="/temporal">วิเคราะห์ตามเวลา ↗</a></aside>
       </div>
-      <section class="panel trend-section" aria-labelledby="trend-title">
-        <span class="eyebrow">TREND OVER TIME</span><h2 id="trend-title">ปริมาณรถตามช่วงเวลา</h2><p class="panel-intro">ติดตามการเปลี่ยนแปลงของปริมาณรถรายเดือนจากข้อมูลที่สำรวจ</p>
-        <div class="trend-kpis">
-          <article><span>PEAK MONTH</span><strong id="trend-peak">N/A</strong><small id="trend-peak-value"></small></article>
-          <article><span>LOWEST MONTH</span><strong id="trend-lowest">N/A</strong><small id="trend-lowest-value"></small></article>
-          <article><span>LATEST MONTH</span><strong id="trend-latest">N/A</strong><small id="trend-latest-value"></small></article>
-          <article><span>YOY CHANGE</span><strong id="trend-yoy">N/A</strong><small id="trend-yoy-note"></small></article>
-        </div>
-        <div class="metric-toggle" role="group" aria-label="เลือกมุมมองแนวโน้ม"><button type="button" data-trend-mode="monthly" aria-pressed="true">Monthly</button><button type="button" data-trend-mode="year" aria-pressed="false">Year over Year</button></div>
-        <div class="trend-chart-wrap"><canvas id="trend-chart" role="img" aria-label="แนวโน้มยอดรถที่สำรวจรายเดือน พร้อมข้อมูล coverage ในตารางด้านล่าง" aria-describedby="trend-limit trend-coverage"></canvas><p id="trend-empty" hidden></p></div>
-        <p class="chart-note" id="trend-limit">ข้อมูลรายเดือนสะท้อนพื้นที่และจำนวนกลุ่มสำรวจที่แตกต่างกัน ไม่ใช่ปริมาณรถทั้งกรุงเทพฯ ควรดู Survey Coverage ประกอบ · รวมตามวันสำรวจ ไม่ใช่เดือนของไฟล์รายงาน · ตัวกรองที่ตัดกลางเดือนทำให้ยอดเป็นเพียงบางส่วนของเดือน · เดือนที่ไม่มีข้อมูลเว้นว่าง ไม่แทนด้วยศูนย์</p>
-        <div class="trend-insight"><span class="eyebrow">KEY INSIGHT</span><p id="trend-insight"></p><p id="trend-yoy-coverage"></p></div>
-        <h3 id="trend-coverage">SURVEY COVERAGE · ทุกเดือนในช่วงที่พบข้อมูล</h3><p class="chart-note">Locations = ชื่อสถานที่ไม่ซ้ำในเดือน ยังไม่ได้ยืนยันตัวตนข้ามรายงาน · ค่าทั้งหมดใช้ตัวกรองเดียวกับกราฟ</p>
-        <div class="table-scroll trend-coverage-scroll" tabindex="0" role="region" aria-label="Survey Coverage รายเดือน"><table><thead><tr><th scope="col">เดือน</th><th scope="col">ยอดรถ (คัน)</th><th scope="col">Survey Groups</th><th scope="col">Locations</th><th scope="col">Observations</th></tr></thead><tbody id="trend-coverage-rows"></tbody></table></div>
-      </section>
-      <section class="panel locations-panel" id="locations"><div class="panel-heading"><div><span class="eyebrow">LOCATION COMPARISON</span><h2>สถานที่ที่มีปริมาณรถรวมสูงสุดจากการสำรวจ</h2></div><span class="table-tag">สูงสุด 5 สถานที่</span></div><p class="panel-intro">เรียงตามยอดรถรวมในตัวกรองที่เลือก · พิจารณาจำนวนกลุ่มสำรวจประกอบการเปรียบเทียบ</p><div class="location-chart-wrap"><canvas id="location-chart" role="img" aria-label="อันดับสถานที่ตามยอดรถรวม" aria-describedby="ranking-values"></canvas><p id="location-chart-empty" hidden>ไม่พบข้อมูลในตัวกรองนี้</p></div><ol id="ranking-values" class="sr-only"></ol><details class="ranking-details"><summary>ดูอันดับแบบละเอียด / View detailed ranking →</summary><div class="table-scroll"><table><thead><tr><th scope="col">อันดับ</th><th scope="col">สถานที่</th><th scope="col" class="numeric">ปริมาณรถ (คัน)</th><th scope="col" class="numeric">กลุ่มสำรวจ</th><th scope="col" class="numeric">รายการ</th><th scope="col">วันที่สำรวจแรก – ล่าสุด</th></tr></thead><tbody id="location-rows"><tr><td colspan="6">กำลังโหลด…</td></tr></tbody></table></div></details><p class="table-note">จัดกลุ่มตามชื่อในรายงานที่ปรับช่องว่างแล้ว ยังไม่ได้ยืนยันตัวตนสถานที่ข้ามรายงาน และไม่ใช่อันดับความแออัด</p></section>
-      <section class="quality-section" aria-labelledby="quality-title"><span class="eyebrow">DATA QUALITY</span><h2 id="quality-title">ความครบถ้วนและรายการรอตรวจ</h2><div class="quality-grid"><div><span>Geo coverage · ตามตัวกรอง</span><strong id="quality-geo">—</strong><small id="quality-geo-detail">—</small></div><div><span>Missing coordinates · ตามตัวกรอง</span><strong id="quality-missing">—</strong><small>กลุ่มที่ผ่านการตรวจ แต่ไม่มีพิกัด</small></div><div><span>Needs review · ทั้งชุดข้อมูล</span><strong id="quality-review">—</strong><small>ไม่รวมในยอดสำรวจ · ไม่มีวัน/สถานที่สำหรับกรองในตารางปัญหา</small></div></div></section>
+      <section class="quality-section" aria-labelledby="quality-title"><span class="eyebrow">DATA QUALITY</span><h2 id="quality-title">ความครบถ้วนและรายการรอตรวจ</h2><div class="quality-grid"><div><span>Geo coverage · ตามตัวกรอง</span><strong id="quality-geo">—</strong><small id="quality-geo-detail">—</small><progress id="geo-progress" max="100" value="0" aria-label="สัดส่วนกลุ่มสำรวจที่มีพิกัด" hidden></progress></div><div><span>Missing coordinates · ตามตัวกรอง</span><strong id="quality-missing">—</strong><small>กลุ่มที่ผ่านการตรวจ แต่ไม่มีพิกัด</small></div><div><span>Needs review · ทั้งชุดข้อมูล</span><strong id="quality-review">—</strong><small>ไม่รวมในยอดสำรวจ · ไม่มีวัน/สถานที่สำหรับกรองในตารางปัญหา</small></div></div></section>
     </section>
     <section class="data-note" id="about"><div><span class="eyebrow">DATA COVERAGE</span><h2>ขอบเขตข้อมูลที่ควรรู้</h2><p id="coverage">กำลังโหลดขอบเขตชุดข้อมูล…</p><p>จำนวนกลุ่มถนนนับตามการสำรวจ ไม่ใช่จำนวนถนนไม่ซ้ำทั้งเมือง เดือนรายงานไม่ได้หมายถึงการสำรวจครบทุกวัน</p></div><span class="source-label">แหล่งข้อมูล<br><strong>สำนักการจราจรและขนส่ง กทม.</strong><br>รายงานปริมาณจราจรบริเวณทางแยก</span></section>
 <footer class="site-footer">
